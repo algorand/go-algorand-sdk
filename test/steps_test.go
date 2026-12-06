@@ -211,6 +211,7 @@ func TestMain(m *testing.M) {
 			ApplicationsContext(s)
 			ApplicationsUnitContext(s)
 			ResponsesContext(s)
+			DataFactoryUnitContext(s)
 		},
 		Options: &opt,
 	}.Run()
@@ -386,6 +387,8 @@ func FeatureContext(s *godog.ScenarioContext) {
 	s.Step(`^disassembly of "([^"]*)" matches "([^"]*)"$`, disassemblyMatches)
 	s.Step(`^I simulate the transaction$`, iSimulateTheTransaction)
 	s.Step(`^the simulation should succeed without any failure message$`, theSimulationShouldSucceedWithoutAnyFailureMessage)
+	s.Step(`^I build a self-payment of (\d+) microalgo from the default account with a zero-filled note of (\d+) bytes and a flat fee of (\d+) microalgos$`, iBuildASelfPaymentWithAZeroFilledNoteAndAFlatFee)
+	s.Step(`^simulation group (\d+) should report usage (\d+) and fees paid (\d+), with fees paid (\d+) for transaction (\d+)$`, simulationGroupShouldReportUsageAndFeesPaid)
 	s.Step(`^I prepare the transaction without signatures for simulation$`, iPrepareTheTransactionWithoutSignaturesForSimulation)
 	s.Step(`^the simulation should report a failure at group "([^"]*)", path "([^"]*)" with message "([^"]*)"$`, theSimulationShouldReportAFailureAtGroupPathWithMessage)
 
@@ -2616,6 +2619,40 @@ func theSimulationShouldSucceedWithoutAnyFailureMessage() error {
 		if groupResult.FailureMessage != "" {
 			return fmt.Errorf("Simulation group %d failed with message: %s", i, groupResult.FailureMessage)
 		}
+	}
+	return nil
+}
+
+func iBuildASelfPaymentWithAZeroFilledNoteAndAFlatFee(iamt, noteBytes, flatFee int) error {
+	params, err := defaultTxnParams(iamt, "none", accounts[0])
+	if err != nil {
+		return err
+	}
+	params.FlatFee = true
+	params.Fee = types.MicroAlgos(flatFee)
+	// Use a local note: defaultTxnParams resets the global note, and an oversized
+	// note would leak into other steps (e.g. funding transient accounts).
+	zeroNote := make([]byte, noteBytes)
+	txn, err = transaction.MakePaymentTxn(accounts[0], accounts[0], uint64(iamt), zeroNote, "", params)
+	return err
+}
+
+func simulationGroupShouldReportUsageAndFeesPaid(groupIndex, usage, groupFeesPaid, txnFeesPaid, txnIndex int) error {
+	if groupIndex >= len(simulateResponse.TxnGroups) {
+		return fmt.Errorf("simulation group %d does not exist", groupIndex)
+	}
+	group := simulateResponse.TxnGroups[groupIndex]
+	if group.GroupUsage != uint64(usage) {
+		return fmt.Errorf("simulation group %d usage %d mismatched expected usage %d", groupIndex, group.GroupUsage, usage)
+	}
+	if group.GroupFeesPaid != uint64(groupFeesPaid) {
+		return fmt.Errorf("simulation group %d fees paid %d mismatched expected fees paid %d", groupIndex, group.GroupFeesPaid, groupFeesPaid)
+	}
+	if txnIndex >= len(group.TxnResults) {
+		return fmt.Errorf("simulation group %d has no transaction %d", groupIndex, txnIndex)
+	}
+	if actual := group.TxnResults[txnIndex].FeesPaid; actual != uint64(txnFeesPaid) {
+		return fmt.Errorf("simulation group %d transaction %d fees paid %d mismatched expected fees paid %d", groupIndex, txnIndex, actual, txnFeesPaid)
 	}
 	return nil
 }

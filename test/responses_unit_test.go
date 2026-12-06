@@ -196,6 +196,12 @@ func weMakeAnyCallTo(client /* algod/indexer */, endpoint string) (err error) {
 		case "GetBlockTxids":
 			response, err =
 				algodC.GetBlockTxids(123).Do(context.Background())
+		case "SimulateTransaction":
+			response, err =
+				algodC.SimulateTransaction(models.SimulateRequest{}).Do(context.Background())
+		case "GetBlockLogs":
+			response, err =
+				algodC.GetBlockLogs(123).Do(context.Background())
 		case "AccountAssetsInformation":
 			response, err =
 				algodC.AccountAssetsInformation("acct").Do(context.Background())

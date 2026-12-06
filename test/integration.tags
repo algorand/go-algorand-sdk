@@ -13,3 +13,4 @@
 @send
 @send.keyregtxn
 @simulate
+@simulate.size_fees
