@@ -56,8 +56,11 @@ make harness-down
 # Run a specific test by name
 go test -run TestName ./path/to/package
 
-# Run cucumber tests with specific tags
-cd test && go test -timeout 0s --godog.tags="@unit.algod" --test.v .
+# Run cucumber tests with specific tags (optional filter; make unit/integration run everything)
+cd test && go test -tags falcon . -timeout 0s --godog.tags="@unit.algod" --godog.paths=features/unit --test.v
+
+# Download (or refresh) the feature files from algorand-sdk-testing
+make features
 
 # Run smoke tests for examples
 make smoke-test-examples
@@ -104,12 +107,10 @@ The `client/v2/common/models/` package is auto-generated from OpenAPI specificat
 
 This SDK uses Cucumber/Gherkin feature files for cross-SDK test standardization. Feature files are cloned from [algorand-sdk-testing](https://github.com/algorand/algorand-sdk-testing) during test setup.
 
-- `test/unit.tags`: Lists all implemented unit test tags
-- `test/integration.tags`: Lists all implemented integration test tags
-- `test/features/`: Cucumber feature files (auto-populated by test-harness.sh)
+- `test/features/`: Cucumber feature files, not committed. `make unit`/`make integration` download them when missing; `make features` and `make harness` refresh them.
 - `test/*.go`: Step definitions that implement the Cucumber tests
 
-When adding support for new test scenarios, add the corresponding tag to the appropriate `.tags` file.
+There are no tag lists: `make unit` runs every scenario under `features/unit` and `make integration` every scenario under `features/integration`, in strict mode. A scenario added to algorand-sdk-testing fails here until this SDK implements its steps. The test binary also refuses to run when the feature files are missing, so an absent download can't pass as an empty suite.
 
 ### Client Architecture
 

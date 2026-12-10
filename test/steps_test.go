@@ -11,9 +11,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"math/rand"
 	"os"
 	"path"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
@@ -199,7 +201,16 @@ func init() {
 
 func TestMain(m *testing.M) {
 	flag.Parse()
-	opt.Paths = flag.Args()
+	if args := flag.Args(); len(args) > 0 {
+		opt.Paths = args
+	}
+	if len(opt.Paths) == 0 {
+		opt.Paths = []string{"features"}
+	}
+	if err := requireFeatureFiles(opt.Paths); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 
 	status := godog.TestSuite{
 		Name: "godogs",
@@ -220,6 +231,39 @@ func TestMain(m *testing.M) {
 		status = st
 	}
 	os.Exit(status)
+}
+
+// requireFeatureFiles fails the run when the given paths hold no feature files.
+// The features are downloaded from algorand-sdk-testing rather than committed,
+// and godog treats an empty suite as a pass, so a missing download would
+// otherwise skip every scenario without anyone noticing.
+func requireFeatureFiles(paths []string) error {
+	for _, p := range paths {
+		// godog accepts "file.feature:line" to select a single scenario.
+		if i := strings.LastIndex(p, ":"); i > 0 {
+			if _, err := strconv.Atoi(p[i+1:]); err == nil {
+				p = p[:i]
+			}
+		}
+		found := false
+		err := filepath.WalkDir(p, func(f string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if !d.IsDir() && strings.HasSuffix(f, ".feature") {
+				found = true
+				return filepath.SkipAll
+			}
+			return nil
+		})
+		if err != nil {
+			return fmt.Errorf("cannot read feature path %q: %w (run `make features` to download them)", p, err)
+		}
+		if !found {
+			return fmt.Errorf("no feature files under %q (run `make features` to download them)", p)
+		}
+	}
+	return nil
 }
 
 func FeatureContext(s *godog.ScenarioContext) {

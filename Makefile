@@ -1,8 +1,10 @@
 SRCPATH     := $(shell pwd)
 TEST_SOURCES := $(shell cd $(SRCPATH) && go list ./...)
 TEST_SOURCES_NO_CUCUMBER := $(shell cd $(SRCPATH) && go list ./... | grep -v test)
-UNIT_TAGS :=  "$(shell awk '{print $2}' test/unit.tags | paste -s -d, -)"
-INTEGRATIONS_TAGS := "$(shell awk '{print $2}' test/integration.tags | paste -s -d, -)"
+# Every scenario in algorand-sdk-testing runs: there is no tag list to keep in
+# sync, so a scenario this SDK has no steps for fails the strict run below.
+GODOG_FLAGS := -timeout 0s --godog.strict=true --godog.format=pretty --test.v
+FEATURES_CLONE := .sdk-testing-features
 GO_IMAGE := golang:$(subst go,,$(shell go version | cut -d' ' -f 3 | cut -d'.' -f 1,2))-bookworm
 
 lint:
@@ -22,13 +24,28 @@ build: generate
 test:
 	go test -tags falcon $(TEST_SOURCES_NO_CUCUMBER)
 
-unit:
+unit: test/features
 	go test -tags falcon $(TEST_SOURCES_NO_CUCUMBER)
-	cd test && go test -tags falcon -timeout 0s --godog.strict=true --godog.format=pretty --godog.tags=$(UNIT_TAGS) --test.v .
+	cd test && go test -tags falcon . $(GODOG_FLAGS) --godog.paths=features/unit
 
-integration:
+integration: test/features
 	go test -tags falcon $(TEST_SOURCES_NO_CUCUMBER)
-	cd test && go test -tags falcon -timeout 0s --godog.strict=true --godog.format=pretty --godog.tags=$(INTEGRATIONS_TAGS) --test.v .
+	cd test && go test -tags falcon . $(GODOG_FLAGS) --godog.paths=features/integration
+
+# Download the feature files from algorand-sdk-testing (SDK_TESTING_URL and
+# SDK_TESTING_BRANCH in .test-env) when they are missing. `make features`
+# refreshes them; `make harness` also refreshes them as it starts the sandbox.
+test/features:
+	rm -rf $(FEATURES_CLONE)
+	set -a && . ./.test-env && set +a && \
+	git clone --quiet --depth 1 --single-branch --branch "$$SDK_TESTING_BRANCH" "$$SDK_TESTING_URL" $(FEATURES_CLONE)
+	mkdir -p test/features
+	cp -r $(FEATURES_CLONE)/features/. test/features
+	rm -rf $(FEATURES_CLONE)
+
+features:
+	rm -rf test/features
+	$(MAKE) test/features
 
 display-all-go-steps:
 	find test -name "*.go" | xargs grep "github.com/cucumber/godog" 2>/dev/null | cut -d: -f1 | sort | uniq | xargs grep -Eo "Step[(].[^\`]+" | awk '{sub(/:Step\(./,":")} 1' | sed -E 's/", [a-zA-Z0-9]+\)//g'
@@ -54,4 +71,4 @@ docker-test: harness docker-gosdk-build docker-gosdk-run
 
 ci-test: harness smoke-test-examples
 
-.PHONY: test fmt ci-test
+.PHONY: test fmt ci-test unit integration features

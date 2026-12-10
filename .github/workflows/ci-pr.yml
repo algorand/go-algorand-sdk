@@ -24,6 +24,11 @@ jobs:
         with:
           go-version-file: 'go.mod'
       
+      # Downloads the feature files from algorand-sdk-testing and starts the
+      # sandbox, so it has to come before the test targets.
+      - name: Start Test Harness
+        run: make harness
+
       - name: Run Unit Tests
         run: make unit
 
@@ -31,4 +36,4 @@ jobs:
         run: make integration
 
       - name: Run Smoke Tests
-        run: make ci-test
+        run: make smoke-test-examples
