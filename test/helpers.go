@@ -42,18 +42,33 @@ func loadMockJsons(commaDelimitedFilenames, pathToJsons string) ([][]byte, error
 var mockServer *httptest.Server
 var responseRing *ring.Ring
 
+// mockResponse is a canned mock server response. It carries the content type
+// algod would send, so clients that decode by content type see JSON fixtures
+// as JSON and msgpack ones as msgpack.
+type mockResponse struct {
+	body        []byte
+	contentType string
+}
+
 func mockHTTPResponsesInLoadedFromHelper(jsonfiles, directory string, status int) error {
 	jsons, err := loadMockJsons(jsonfiles, directory)
 	if err != nil {
 		return err
 	}
+	names := strings.Split(jsonfiles, ",")
 	responseRing = ring.New(len(jsons))
-	for _, json := range jsons {
-		responseRing.Value = json
+	for i, json := range jsons {
+		contentType := "application/json"
+		if strings.HasSuffix(names[i], ".base64") || strings.HasSuffix(names[i], ".msgp") {
+			contentType = "application/msgpack"
+		}
+		responseRing.Value = mockResponse{body: json, contentType: contentType}
 		responseRing = responseRing.Next()
 	}
 	mockServer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		json := responseRing.Value.([]byte)
+		resp := responseRing.Value.(mockResponse)
+		json := resp.body
+		w.Header().Set("Content-Type", resp.contentType)
 		if status > 0 {
 			w.WriteHeader(status)
 		}
@@ -66,10 +81,22 @@ func mockHTTPResponsesInLoadedFromHelper(jsonfiles, directory string, status int
 var receivedMethod string
 var receivedPath string
 
+// receivedHeaderKeys holds the lower-cased header names of the last request the
+// recording mock server saw, including "host", which net/http moves out of
+// Request.Header.
+var receivedHeaderKeys []string
+
 func mockServerRecordingRequestPaths() error {
 	mockServer = httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		receivedMethod = r.Method
 		receivedPath = r.URL.String()
+		receivedHeaderKeys = receivedHeaderKeys[:0]
+		for key := range r.Header {
+			receivedHeaderKeys = append(receivedHeaderKeys, strings.ToLower(key))
+		}
+		if r.Host != "" {
+			receivedHeaderKeys = append(receivedHeaderKeys, "host")
+		}
 	}))
 	return nil
 }

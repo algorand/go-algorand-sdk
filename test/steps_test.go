@@ -223,6 +223,8 @@ func TestMain(m *testing.M) {
 			ApplicationsUnitContext(s)
 			ResponsesContext(s)
 			DataFactoryUnitContext(s)
+			SimulateIntegrationContext(s)
+			ClientHeadersUnitContext(s)
 		},
 		Options: &opt,
 	}.Run()
@@ -401,6 +403,7 @@ func FeatureContext(s *godog.ScenarioContext) {
 	s.Step(`^I create a new method arguments array\.$`, iCreateANewMethodArgumentsArray)
 	s.Step(`^I append the encoded arguments "([^"]*)" to the method arguments array\.$`, iAppendTheEncodedArgumentsToTheMethodArgumentsArray)
 	s.Step(`^I add a method call with the ([^"]*) account, the current application, suggested params, on complete "([^"]*)", current transaction signer, current method arguments\.$`, addMethodCall)
+	s.Step(`^I add a method call with the ([^"]*) account, the current application, suggested params, on complete "([^"]*)", current transaction signer, current method arguments; any resulting exception has key "([^"]*)"\.$`, addMethodCallExpectingError)
 	s.Step(`^I add a method call with the ([^"]*) account, the current application, suggested params, on complete "([^"]*)", current transaction signer, current method arguments, approval-program "([^"]*)", clear-program "([^"]*)"\.$`, addMethodCallForUpdate)
 	s.Step(`^I add a method call with the ([^"]*) account, the current application, suggested params, on complete "([^"]*)", current transaction signer, current method arguments, approval-program "([^"]*)", clear-program "([^"]*)", global-bytes (\d+), global-ints (\d+), local-bytes (\d+), local-ints (\d+), extra-pages (\d+)\.$`, addMethodCallForCreate)
 	s.Step(`^I add a nonced method call with the ([^"]*) account, the current application, suggested params, on complete "([^"]*)", current transaction signer, current method arguments\.$`, addMethodCallWithNonce)
@@ -420,6 +423,9 @@ func FeatureContext(s *godog.ScenarioContext) {
 	s.Step(`^I get the method from the Contract by name "([^"]*)"$`, iGetTheMethodFromTheContractByName)
 	s.Step(`^the produced method signature should equal "([^"]*)"\. If there is an error it begins with "([^"]*)"$`, theProducedMethodSignatureShouldEqualIfThereIsAnErrorItBeginsWith)
 	s.Step(`^a source map json file "([^"]*)"$`, aSourceMapJsonFile)
+	s.Step(`^the source map contains pcs "([^"]*)"$`, theSourceMapContainsPcs)
+	s.Step(`^the source map maps pc (\d+) to line (\d+) and column (\d+) of source "([^"]*)"$`, theSourceMapMapsPcToLineAndColumnOfSource)
+	s.Step(`^the source map maps source "([^"]*)" and line (\d+) to pc (\d+) at column (\d+)$`, theSourceMapMapsSourceAndLineToPcAtColumn)
 	s.Step(`^the string composed of pc:line number equals "([^"]*)"$`, theStringComposedOfPclineNumberEquals)
 	s.Step(`^I compile a teal program "([^"]*)" with mapping enabled$`, iCompileATealProgramWithMappingEnabled)
 	s.Step(`^the resulting source map is the same as the json "([^"]*)"$`, theResultingSourceMapIsTheSameAsTheJson)
@@ -2278,13 +2284,14 @@ func addMethodCallHelper(accountType, strOnComplete, approvalProgram, clearProgr
 		return fmt.Errorf("Values for globalInts, globalBytes, localInts, localBytes, and extraPages cannot be negative")
 	}
 
-	// populate args from methodArgs
-	if len(methodArgs) != len(abiMethod.Args) {
-		return fmt.Errorf("Provided argument count is incorrect. Expected %d, got %d", len(abiMethod.Args), len(methodArgs))
-	}
-
+	// populate args from methodArgs. A count mismatch is left for
+	// AddMethodCall to reject, since that check is what the SDK promises;
+	// arguments beyond the method's signature are passed through undecoded.
 	var preparedArgs []interface{}
 	for i, argSpec := range abiMethod.Args {
+		if i >= len(methodArgs) {
+			break
+		}
 		if argSpec.IsTransactionArg() {
 			// encodedArg is already a TransactionWithSigner
 			preparedArgs = append(preparedArgs, methodArgs[i])
@@ -2322,6 +2329,9 @@ func addMethodCallHelper(accountType, strOnComplete, approvalProgram, clearProgr
 
 		preparedArgs = append(preparedArgs, decodedArg)
 	}
+	if len(methodArgs) > len(abiMethod.Args) {
+		preparedArgs = append(preparedArgs, methodArgs[len(abiMethod.Args):]...)
+	}
 
 	methodCallParams := transaction.AddMethodCallParams{
 		AppID:           applicationId,
@@ -2340,15 +2350,37 @@ func addMethodCallHelper(accountType, strOnComplete, approvalProgram, clearProgr
 			NumUint:      uint64(localInts),
 			NumByteSlice: uint64(localBytes),
 		},
-		ExtraPages: uint32(extraPages),
-		Signer:     accountTxSigner,
+		ExtraPages:    uint32(extraPages),
+		Signer:        accountTxSigner,
+		BoxReferences: methodCallBoxes,
 	}
+	methodCallBoxes = nil
 
 	if useNonce {
 		methodCallParams.Note = note
 	}
 
 	return txComposer.AddMethodCall(methodCallParams)
+}
+
+// addMethodCallExpectingError adds a method call and checks that it fails
+// with the error the feature names by key, or succeeds when the key is "none".
+func addMethodCallExpectingError(accountType, strOnComplete, errorKey string) error {
+	err := addMethodCall(accountType, strOnComplete)
+	switch errorKey {
+	case "none":
+		return err
+	case "argument_count_mismatch":
+		if err == nil {
+			return fmt.Errorf("expected an argument count error, but the method call was added")
+		}
+		if !strings.Contains(err.Error(), "incorrect number of arguments") {
+			return fmt.Errorf("expected an argument count error, got: %w", err)
+		}
+		return nil
+	default:
+		return fmt.Errorf("unknown error key %q", errorKey)
+	}
 }
 
 func iAddTheNonce(nonce string) error {
@@ -2494,6 +2526,43 @@ func aSourceMapJsonFile(srcMapJsonPath string) error {
 	sourceMap, err = logic.DecodeSourceMap(ism)
 
 	return err
+}
+
+func theSourceMapContainsPcs(commaSeparatedPcs string) error {
+	var actual []string
+	for _, pc := range sourceMap.GetPcs() {
+		actual = append(actual, strconv.Itoa(pc))
+	}
+	if got := strings.Join(actual, ","); got != commaSeparatedPcs {
+		return fmt.Errorf("expected pcs %s, got %s", commaSeparatedPcs, got)
+	}
+	return nil
+}
+
+func theSourceMapMapsPcToLineAndColumnOfSource(pc, line, column int, source string) error {
+	loc, ok := sourceMap.GetLocationForPc(pc)
+	if !ok {
+		return fmt.Errorf("pc %d has no source location", pc)
+	}
+	want := logic.SourceLocation{SourceIndex: loc.SourceIndex, Source: source, Line: line, Column: column}
+	if loc != want {
+		return fmt.Errorf("pc %d: expected %s line %d column %d, got %s line %d column %d",
+			pc, source, line, column, loc.Source, loc.Line, loc.Column)
+	}
+	return nil
+}
+
+func theSourceMapMapsSourceAndLineToPcAtColumn(source string, line, pc, column int) error {
+	pcs := sourceMap.GetPcsForSourceLine(source, line)
+	for _, p := range pcs {
+		if p.Pc == pc {
+			if p.Column != column {
+				return fmt.Errorf("%s line %d: pc %d is at column %d, expected %d", source, line, pc, p.Column, column)
+			}
+			return nil
+		}
+	}
+	return fmt.Errorf("%s line %d does not map to pc %d, it maps to %v", source, line, pc, pcs)
 }
 
 func theStringComposedOfPclineNumberEquals(expectedPcToLineString string) error {

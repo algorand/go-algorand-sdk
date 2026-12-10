@@ -12,6 +12,7 @@ import (
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/indexer"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/json"
+	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
@@ -105,7 +106,16 @@ func weMakeAnyCallTo(client /* algod/indexer */, endpoint string) (err error) {
 		case "GetStatus":
 			response, err = algodC.Status().Do(context.Background())
 		case "GetBlock":
-			response, err = algodC.Block(10).Do(context.Background())
+			// Block().Do returns only the block, but algod's response also
+			// carries the certificate, so decode the whole response from the
+			// raw msgpack into the BlockResponse model instead.
+			var raw []byte
+			raw, err = algodC.BlockRaw(10).Do(context.Background())
+			if err == nil {
+				var blockResponse models.BlockResponse
+				err = msgpack.Decode(raw, &blockResponse)
+				response = blockResponse
+			}
 		case "WaitForBlock":
 			response, err = algodC.StatusAfterBlock(10).Do(context.Background())
 		case "TealCompile":
@@ -239,6 +249,14 @@ func theParsedResponseShouldEqualTheMockResponse() error {
 	} else {
 		if responseStr, ok := response.(string); ok {
 			responseJson = responseStr
+		} else if isMsgpackBaseline(baselinePath) {
+			// Compare msgpack baselines in msgpack terms: JSON can't carry
+			// the binary strings these responses hold.
+			var err error
+			responseJson, err = msgpackToComparableJSON(msgpack.Encode(response))
+			if err != nil {
+				return fmt.Errorf("failed to re-decode the response: %w", err)
+			}
 		} else {
 			responseJson = string(json.EncodeStrict(response))
 		}

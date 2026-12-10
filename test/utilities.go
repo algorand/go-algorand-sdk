@@ -12,8 +12,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
-	sdk_json "github.com/algorand/go-algorand-sdk/v2/encoding/json"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
@@ -40,21 +40,17 @@ func VerifyResponse(expectedFile string, actual string) error {
 		if err != nil {
 			return fmt.Errorf("failed to decode '%s' from base64: %v", expectedFile, err)
 		}
-		generic := make(map[string]interface{})
-		err = msgpack.Decode(data, generic)
+		expectedString, err = msgpackToComparableJSON(data)
 		if err != nil {
 			return fmt.Errorf("failed to decode '%s' from message pack: %v", expectedFile, err)
 		}
-		expectedString = string(sdk_json.EncodeStrict(generic))
 	}
 
 	if strings.HasSuffix(expectedFile, ".msgp") {
-		generic := make(map[string]interface{})
-		err = msgpack.Decode(fileBytes, generic)
+		expectedString, err = msgpackToComparableJSON(fileBytes)
 		if err != nil {
 			return fmt.Errorf("failed to decode '%s' from message pack: %v", expectedFile, err)
 		}
-		expectedString = string(sdk_json.EncodeStrict(generic))
 	}
 
 	err = EqualJSON2(expectedString, actual)
@@ -63,6 +59,72 @@ func VerifyResponse(expectedFile string, actual string) error {
 		fmt.Printf("ACTUAL:\n%v\n", actual)
 	}
 	return err
+}
+
+// isMsgpackBaseline reports whether a mock response file holds msgpack.
+func isMsgpackBaseline(file string) bool {
+	return strings.HasSuffix(file, ".base64") || strings.HasSuffix(file, ".msgp")
+}
+
+// msgpackToComparableJSON decodes msgpack generically and renders it as JSON
+// that keeps every byte: binary strings and map keys that aren't valid UTF-8
+// (transaction IDs, TEAL byte values) become base64 instead of being mangled
+// by the JSON encoder. Running both the baseline and the SDK's re-encoded
+// response through it compares them on equal terms.
+func msgpackToComparableJSON(data []byte) (string, error) {
+	var generic interface{}
+	if err := msgpack.Decode(data, &generic); err != nil {
+		return "", err
+	}
+	out, err := json.Marshal(comparableValue(generic))
+	return string(out), err
+}
+
+func comparableString(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
+func comparableValue(v interface{}) interface{} {
+	switch t := v.(type) {
+	case []byte:
+		return comparableString(t)
+	case string:
+		return comparableString([]byte(t))
+	case []interface{}:
+		out := make([]interface{}, len(t))
+		for i, e := range t {
+			out[i] = comparableValue(e)
+		}
+		return out
+	case map[interface{}]interface{}:
+		out := make(map[string]interface{}, len(t))
+		for k, e := range t {
+			out[comparableKey(k)] = comparableValue(e)
+		}
+		return out
+	case map[string]interface{}:
+		out := make(map[string]interface{}, len(t))
+		for k, e := range t {
+			out[comparableString([]byte(k))] = comparableValue(e)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func comparableKey(k interface{}) string {
+	switch t := k.(type) {
+	case []byte:
+		return comparableString(t)
+	case string:
+		return comparableString([]byte(t))
+	default:
+		return fmt.Sprintf("%v", t)
+	}
 }
 
 // EqualJSON2 compares two json strings.

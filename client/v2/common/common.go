@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/ioutil"
+	"mime"
 	"net/http"
 	"net/url"
 
@@ -177,8 +178,11 @@ func (client *Client) submitFormRaw(ctx context.Context, path string, params int
 		return nil, err
 	}
 
-	// Supply the client token.
-	req.Header.Set(client.apiHeader, client.apiToken)
+	// Supply the client token. An empty token sends no header at all, rather
+	// than an empty one, for nodes and proxies that need no authentication.
+	if client.apiToken != "" {
+		req.Header.Set(client.apiHeader, client.apiToken)
+	}
 	// Add the client headers.
 	for _, header := range client.headers {
 		req.Header.Add(header.Key, header.Value)
@@ -276,6 +280,17 @@ func (client *Client) GetRawMsgpack(ctx context.Context, response interface{}, p
 		}
 
 		return extractError(resp.StatusCode, bodyBytes)
+	}
+
+	// The request asks for msgpack, but decode what the server says it sent:
+	// a server or proxy that ignores the format parameter answers in JSON.
+	if mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil && mediaType == "application/json" {
+		var bodyBytes []byte
+		bodyBytes, err = ioutil.ReadAll(resp.Body)
+		if err != nil {
+			return fmt.Errorf("failed to read response body: %+v", err)
+		}
+		return json.LenientDecode(bodyBytes, response)
 	}
 
 	dec := msgpack.NewLenientDecoder(resp.Body)

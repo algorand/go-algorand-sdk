@@ -127,7 +127,7 @@ type mockBlock struct {
 func (s *mockBlock) do(ctx context.Context, headers ...*common.Header) (result types.Block, err error) {
 	var response models.BlockResponse
 
-	val := responseRing.Value.([]byte)
+	val := responseRing.Value.(mockResponse).body
 	if len(val) > 0 && val[0] == '{' {
 		s.p.Format = "json"
 		err = (*common.Client)(s.c).Get(ctx, &response, fmt.Sprintf("/v2/blocks/%d", s.round), s.p, headers)
