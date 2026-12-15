@@ -40,7 +40,6 @@ func loadMockJsons(commaDelimitedFilenames, pathToJsons string) ([][]byte, error
 }
 
 var mockServer *httptest.Server
-var responseRing *ring.Ring
 
 // mockResponse is a canned mock server response. It carries the content type
 // algod would send, so clients that decode by content type see JSON fixtures
@@ -56,7 +55,7 @@ func mockHTTPResponsesInLoadedFromHelper(jsonfiles, directory string, status int
 		return err
 	}
 	names := strings.Split(jsonfiles, ",")
-	responseRing = ring.New(len(jsons))
+	responseRing := ring.New(len(jsons))
 	for i, json := range jsons {
 		contentType := "application/json"
 		if strings.HasSuffix(names[i], ".base64") || strings.HasSuffix(names[i], ".msgp") {

@@ -106,16 +106,7 @@ func weMakeAnyCallTo(client /* algod/indexer */, endpoint string) (err error) {
 		case "GetStatus":
 			response, err = algodC.Status().Do(context.Background())
 		case "GetBlock":
-			// Block().Do returns only the block, but algod's response also
-			// carries the certificate, so decode the whole response from the
-			// raw msgpack into the BlockResponse model instead.
-			var raw []byte
-			raw, err = algodC.BlockRaw(10).Do(context.Background())
-			if err == nil {
-				var blockResponse models.BlockResponse
-				err = msgpack.Decode(raw, &blockResponse)
-				response = blockResponse
-			}
+			response, err = algodC.Block(10).Do(context.Background())
 		case "WaitForBlock":
 			response, err = algodC.StatusAfterBlock(10).Do(context.Background())
 		case "TealCompile":
@@ -262,6 +253,10 @@ func theParsedResponseShouldEqualTheMockResponse() error {
 		}
 	}
 
+	// Block().Do returns just the block, not the enclosing certificate.
+	if _, ok := response.(types.Block); ok {
+		return verifyResponseField(baselinePath, responseJson, "block")
+	}
 	return VerifyResponse(baselinePath, responseJson)
 }
 

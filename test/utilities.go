@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"sort"
@@ -20,11 +19,11 @@ import (
 
 // VerifyResponse compares the actual response to the expected response.
 func VerifyResponse(expectedFile string, actual string) error {
-	jsonfile, err := os.Open(expectedFile)
-	if err != nil {
-		return err
-	}
-	fileBytes, err := io.ReadAll(jsonfile)
+	return verifyResponseField(expectedFile, actual, "")
+}
+
+func verifyResponseField(expectedFile, actual, field string) error {
+	fileBytes, err := os.ReadFile(expectedFile)
 	if err != nil {
 		return err
 	}
@@ -53,6 +52,17 @@ func VerifyResponse(expectedFile string, actual string) error {
 		}
 	}
 
+	if field != "" {
+		var envelope map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(expectedString), &envelope); err != nil {
+			return err
+		}
+		value, ok := envelope[field]
+		if !ok {
+			return fmt.Errorf("missing field %q in %s", field, expectedFile)
+		}
+		expectedString = string(value)
+	}
 	err = EqualJSON2(expectedString, actual)
 	if err != nil {
 		fmt.Printf("EXPECTED:\n%v\n", expectedString)

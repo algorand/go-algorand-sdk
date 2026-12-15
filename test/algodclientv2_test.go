@@ -10,7 +10,6 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
-	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
@@ -116,46 +115,10 @@ func weMakeAnyAccountInformationCall() error {
 	return weMakeAnyCallTo("algod", "AccountInformation")
 }
 
-type mockBlock struct {
-	c     *algod.Client
-	round uint64
-	p     algod.BlockParams
-}
-
-// This is a mock implementation of the do method in the Block struct in the algod package.
-// in order to support both JSON and MSGPACK formats depending on the mock file.
-func (s *mockBlock) do(ctx context.Context, headers ...*common.Header) (result types.Block, err error) {
-	var response models.BlockResponse
-
-	val := responseRing.Value.(mockResponse).body
-	if len(val) > 0 && val[0] == '{' {
-		s.p.Format = "json"
-		err = (*common.Client)(s.c).Get(ctx, &response, fmt.Sprintf("/v2/blocks/%d", s.round), s.p, headers)
-	} else {
-		s.p.Format = "msgpack"
-		err = (*common.Client)(s.c).GetRawMsgpack(ctx, &response, fmt.Sprintf("/v2/blocks/%d", s.round), s.p, headers)
-	}
-
-	if err != nil {
-		return
-	}
-
-	result = response.Block
-	return
-}
-
 var blockResponse types.Block
 
 func weMakeAnyGetBlockCall() error {
-	// This endpoint requires some sort of base64 decoding for the verification step and it isn't working properly.
-	//return weMakeAnyCallTo("algod", "GetBlock")
-	algodClient, err := algod.MakeClient(mockServer.URL, "")
-	if err != nil {
-		return err
-	}
-	req := &mockBlock{c: algodClient, round: 0}
-	blockResponse, globalErrForExamination = req.do(context.Background())
-
+	blockResponse, globalErrForExamination = algodC.Block(0).Do(context.Background())
 	return nil
 }
 
