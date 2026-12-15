@@ -9,9 +9,11 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
+	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/indexer"
 	"github.com/algorand/go-algorand-sdk/v2/encoding/json"
+	"github.com/algorand/go-algorand-sdk/v2/encoding/msgpack"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
 
@@ -39,6 +41,38 @@ func mockHttpResponsesInLoadedFromWithStatus(jsonfile, loadedFrom string, status
 	}
 	indexerC, err = indexer.MakeClient(mockServer.URL, "")
 	return err
+}
+
+func getMockBlock(round uint64) (types.Block, error) {
+	ctx := context.Background()
+	if !strings.HasSuffix(baselinePath, ".json") {
+		return algodC.Block(round).Do(ctx)
+	}
+
+	// The shared fixtures also cover algod's JSON block response. Exercise it
+	// explicitly: Block().Do always asks for MessagePack to preserve TEAL bytes.
+	var response models.BlockResponse
+	err := getMockAlgodJSON(ctx, fmt.Sprintf("/v2/blocks/%d", round), &response)
+	return response.Block, err
+}
+
+func getMockAlgodJSON(ctx context.Context, endpoint string, response interface{}) error {
+	params := struct {
+		Format string `url:"format"`
+	}{Format: "json"}
+	return (*common.Client)(algodC).Get(ctx, response, endpoint, params, nil)
+}
+
+// The delta endpoints, like Block, request MessagePack in the SDK. Use the
+// real SDK calls for MessagePack fixtures and request JSON only for JSON fixtures.
+func getMockDelta[T any](endpoint string, do func(context.Context, ...*common.Header) (T, error)) (T, error) {
+	ctx := context.Background()
+	if !strings.HasSuffix(baselinePath, ".json") {
+		return do(ctx)
+	}
+	var response T
+	err := getMockAlgodJSON(ctx, endpoint, &response)
+	return response, err
 }
 
 func weMakeAnyCallTo(client /* algod/indexer */, endpoint string) (err error) {
@@ -105,7 +139,7 @@ func weMakeAnyCallTo(client /* algod/indexer */, endpoint string) (err error) {
 		case "GetStatus":
 			response, err = algodC.Status().Do(context.Background())
 		case "GetBlock":
-			response, err = algodC.Block(10).Do(context.Background())
+			response, err = getMockBlock(10)
 		case "WaitForBlock":
 			response, err = algodC.StatusAfterBlock(10).Do(context.Background())
 		case "TealCompile":
@@ -185,17 +219,20 @@ func weMakeAnyCallTo(client /* algod/indexer */, endpoint string) (err error) {
 			response, err =
 				algodC.GetBlockTimeStampOffset().Do(context.Background())
 		case "GetLedgerStateDelta":
-			response, err =
-				algodC.GetLedgerStateDelta(123).Do(context.Background())
+			response, err = getMockDelta("/v2/deltas/123", algodC.GetLedgerStateDelta(123).Do)
 		case "GetTransactionGroupLedgerStateDeltaForRound":
-			response, err =
-				algodC.GetTransactionGroupLedgerStateDeltasForRound(123).Do(context.Background())
+			response, err = getMockDelta("/v2/deltas/123/txn/group", algodC.GetTransactionGroupLedgerStateDeltasForRound(123).Do)
 		case "GetLedgerStateDeltaForTransactionGroup":
-			response, err =
-				algodC.GetLedgerStateDeltaForTransactionGroup("someID").Do(context.Background())
+			response, err = getMockDelta("/v2/deltas/txn/group/someID", algodC.GetLedgerStateDeltaForTransactionGroup("someID").Do)
 		case "GetBlockTxids":
 			response, err =
 				algodC.GetBlockTxids(123).Do(context.Background())
+		case "SimulateTransaction":
+			response, err =
+				algodC.SimulateTransaction(models.SimulateRequest{}).Do(context.Background())
+		case "GetBlockLogs":
+			response, err =
+				algodC.GetBlockLogs(123).Do(context.Background())
 		case "AccountAssetsInformation":
 			response, err =
 				algodC.AccountAssetsInformation("acct").Do(context.Background())
@@ -233,11 +270,23 @@ func theParsedResponseShouldEqualTheMockResponse() error {
 	} else {
 		if responseStr, ok := response.(string); ok {
 			responseJson = responseStr
+		} else if isMsgpackBaseline(baselinePath) {
+			// Compare msgpack baselines in msgpack terms: JSON can't carry
+			// the binary strings these responses hold.
+			var err error
+			responseJson, err = msgpackToComparableJSON(msgpack.Encode(response))
+			if err != nil {
+				return fmt.Errorf("failed to re-decode the response: %w", err)
+			}
 		} else {
 			responseJson = string(json.EncodeStrict(response))
 		}
 	}
 
+	// Block().Do returns just the block, not the enclosing certificate.
+	if _, ok := response.(types.Block); ok {
+		return verifyResponseField(baselinePath, responseJson, "block")
+	}
 	return VerifyResponse(baselinePath, responseJson)
 }
 
