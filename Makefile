@@ -35,13 +35,15 @@ integration: test/features
 
 # Download the feature files from algorand-sdk-testing (SDK_TESTING_URL and
 # SDK_TESTING_BRANCH in .test-env) when they are missing. `make features`
-# refreshes them; `make harness` also refreshes them as it starts the sandbox.
+# replaces them with a clean copy; `make harness` does the same before it
+# starts the sandbox. The copy is staged and moved into place in one step, so
+# a failed or interrupted download never leaves a partial test/features.
 test/features:
-	rm -rf $(FEATURES_CLONE)
+	rm -rf $(FEATURES_CLONE) test/features.tmp
 	set -a && . ./.test-env && set +a && \
 	git clone --quiet --depth 1 --single-branch --branch "$$SDK_TESTING_BRANCH" "$$SDK_TESTING_URL" $(FEATURES_CLONE)
-	mkdir -p test/features
-	cp -r $(FEATURES_CLONE)/features/. test/features
+	cp -r $(FEATURES_CLONE)/features test/features.tmp
+	mv test/features.tmp test/features
 	rm -rf $(FEATURES_CLONE)
 
 features:
@@ -51,7 +53,7 @@ features:
 display-all-go-steps:
 	find test -name "*.go" | xargs grep "github.com/cucumber/godog" 2>/dev/null | cut -d: -f1 | sort | uniq | xargs grep -Eo "Step[(].[^\`]+" | awk '{sub(/:Step\(./,":")} 1' | sed -E 's/", [a-zA-Z0-9]+\)//g'
 
-harness:
+harness: features
 	./test-harness.sh up
 
 harness-down:
@@ -72,4 +74,4 @@ docker-test: harness docker-gosdk-build docker-gosdk-run
 
 ci-test: harness smoke-test-examples
 
-.PHONY: test fmt ci-test unit integration features
+.PHONY: test fmt ci-test unit integration features harness harness-down

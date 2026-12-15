@@ -2233,6 +2233,10 @@ func addMethodCallWithNonce(accountType, strOnComplete string) error {
 }
 
 func addMethodCallHelper(accountType, strOnComplete, approvalProgram, clearProgram string, globalBytes, globalInts, localBytes, localInts, extraPages int, useNonce bool) error {
+	// Boxes apply to this method call only, even when it fails partway.
+	boxes := methodCallBoxes
+	methodCallBoxes = nil
+
 	var onComplete types.OnCompletion
 	switch strOnComplete {
 	case "create":
@@ -2352,9 +2356,8 @@ func addMethodCallHelper(accountType, strOnComplete, approvalProgram, clearProgr
 		},
 		ExtraPages:    uint32(extraPages),
 		Signer:        accountTxSigner,
-		BoxReferences: methodCallBoxes,
+		BoxReferences: boxes,
 	}
-	methodCallBoxes = nil
 
 	if useNonce {
 		methodCallParams.Note = note

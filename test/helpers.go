@@ -109,8 +109,14 @@ func expectTheRequestToBe(expectedMethod, expectedPath string) error {
 var transactionProofPath = regexp.MustCompile(`^/v2/blocks/[0-9]+/transactions/[^/]+/proof$`)
 
 // normalizeExpectedPath removes one legacy format=msgpack parameter from the
-// shared GetTransactionProof expectations. Algod returns only JSON for this
-// endpoint. Leave the actual request and every other expected parameter intact.
+// shared GetTransactionProof expectations. Leave the actual request and every
+// other expected parameter intact.
+//
+// This is a known divergence from algorand-sdk-testing, not a test shortcut:
+// the shared feature files still expect GetTransactionProof to send
+// format=msgpack, but algod returns only JSON for this endpoint, so this SDK's
+// generated client (client/v2/algod/getTransactionProof.go) sends no format
+// parameter. Remove this function once the expectation is fixed upstream.
 func normalizeExpectedPath(expectedPath string) string {
 	p, query, hasQuery := strings.Cut(expectedPath, "?")
 	if !hasQuery || !transactionProofPath.MatchString(p) {

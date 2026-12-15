@@ -71,7 +71,8 @@ func DecodeSourceMap(ism map[string]interface{}) (SourceMap, error) {
 	// lookup carries forward the last PC's line for PCs without a location.
 	var sourceIndex, sourceLine, sourceColumn, lastPCLine int
 	for pc, line := range strings.Split(sm.Mappings, ";") {
-		for i, segment := range strings.Split(line, ",") {
+		recorded := false
+		for _, segment := range strings.Split(line, ",") {
 			vals := decodeSourceMapLine(segment)
 			if len(vals) < 4 {
 				continue // no source position for this segment
@@ -79,15 +80,19 @@ func DecodeSourceMap(ism map[string]interface{}) (SourceMap, error) {
 			sourceIndex += vals[1]
 			sourceLine += vals[2]
 			sourceColumn += vals[3]
-			if i > 0 {
-				continue // a pc maps to where its first segment starts
+			if recorded {
+				continue // a pc maps to its first segment with a source position
 			}
-			if sourceIndex < 0 || sourceIndex >= len(sm.Sources) {
-				return sm, fmt.Errorf("pc %d maps to source %d, but there are %d sources", pc, sourceIndex, len(sm.Sources))
+			recorded = true
+			// Older source maps may omit sources; keep the line mapping and
+			// leave Source empty when the index doesn't name a known source.
+			var source string
+			if sourceIndex >= 0 && sourceIndex < len(sm.Sources) {
+				source = sm.Sources[sourceIndex]
 			}
 			sm.PcToLocation[pc] = SourceLocation{
 				SourceIndex: sourceIndex,
-				Source:      sm.Sources[sourceIndex],
+				Source:      source,
 				Line:        sourceLine,
 				Column:      sourceColumn,
 			}

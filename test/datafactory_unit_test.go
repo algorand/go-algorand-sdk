@@ -237,6 +237,11 @@ func (s dataFactorySigner) accountSigner() (transaction.TransactionSigner, error
 		}
 		addrs := make([]types.Address, len(s.MsigSigners))
 		for i, key := range s.MsigSigners {
+			// Signers are built below only for the first msigThreshold keys,
+			// so check every key here rather than relying on signer().
+			if len(key.SignatureVerifier) != ed25519.PublicKeySize {
+				return nil, fmt.Errorf("msig signer %d: SignatureVerifier is %d bytes, want %d", i, len(key.SignatureVerifier), ed25519.PublicKeySize)
+			}
 			copy(addrs[i][:], key.SignatureVerifier)
 		}
 		ma, err := crypto.MultisigAccountWithParams(s.MsigVersion, s.MsigThreshold, addrs)

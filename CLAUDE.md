@@ -107,7 +107,7 @@ The `client/v2/common/models/` package is auto-generated from OpenAPI specificat
 
 This SDK uses Cucumber/Gherkin feature files for cross-SDK test standardization. Feature files are cloned from [algorand-sdk-testing](https://github.com/algorand/algorand-sdk-testing) during test setup.
 
-- `test/features/`: Cucumber feature files, not committed. `make unit`/`make integration` download them when missing; `make features` and `make harness` refresh them.
+- `test/features/`: Cucumber feature files, not committed. `make unit`/`make integration` download them when missing; `make features` replaces them with a clean copy, and `make harness` runs `make features` before starting the sandbox.
 - `test/*.go`: Step definitions that implement the Cucumber tests
 
 There are no tag lists: `make unit` runs every scenario under `features/unit` and `make integration` every scenario under `features/integration`, in strict mode. A scenario added to algorand-sdk-testing fails here until this SDK implements its steps. The test binary also refuses to run when the feature files are missing, so an absent download can't pass as an empty suite.
