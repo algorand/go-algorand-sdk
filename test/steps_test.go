@@ -236,7 +236,7 @@ func TestMain(m *testing.M) {
 }
 
 // requireFeatureFiles fails the run when the given paths hold no feature files.
-// The features are downloaded from algorand-sdk-testing rather than committed,
+// The features are downloaded from algorand-sdk-testing by test-harness.sh,
 // and godog treats an empty suite as a pass, so a missing download would
 // otherwise skip every scenario without anyone noticing.
 func requireFeatureFiles(paths []string) error {
@@ -259,10 +259,10 @@ func requireFeatureFiles(paths []string) error {
 			return nil
 		})
 		if err != nil {
-			return fmt.Errorf("cannot read feature path %q: %w (run `make features` to download them)", p, err)
+			return fmt.Errorf("cannot read feature path %q: %w (run `make harness` to download them)", p, err)
 		}
 		if !found {
-			return fmt.Errorf("no feature files under %q (run `make features` to download them)", p)
+			return fmt.Errorf("no feature files under %q (run `make harness` to download them)", p)
 		}
 	}
 	return nil

@@ -1,9 +1,7 @@
 # ignore cucumber test resources
 test-harness/
 .staged-sandbox/
-.sdk-testing-features/
 test/features/
-test/features.tmp/
 test/features/resources/**/*.json
 test/features/resources/**/*.base64
 test/features/resources/programs/**/*.tok
