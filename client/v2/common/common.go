@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"io/ioutil"
-	"mime"
 	"net/http"
 	"net/url"
 
@@ -282,17 +281,7 @@ func (client *Client) GetRawMsgpack(ctx context.Context, response interface{}, p
 		return extractError(resp.StatusCode, bodyBytes)
 	}
 
-	// The request asks for msgpack, but decode what the server says it sent:
-	// a server or proxy that ignores the format parameter answers in JSON.
-	if mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type")); err == nil && mediaType == "application/json" {
-		var bodyBytes []byte
-		bodyBytes, err = ioutil.ReadAll(resp.Body)
-		if err != nil {
-			return fmt.Errorf("failed to read response body: %+v", err)
-		}
-		return json.LenientDecode(bodyBytes, response)
-	}
-
+	// Do not fall back to JSON: it cannot preserve arbitrary bytes in TEAL state strings.
 	dec := msgpack.NewLenientDecoder(resp.Body)
 	return dec.Decode(&response)
 }

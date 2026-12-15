@@ -66,9 +66,10 @@ func DecodeSourceMap(ism map[string]interface{}) (SourceMap, error) {
 	sm.LineToPc = map[int][]int{}
 	sm.PcToLocation = map[int]SourceLocation{}
 
-	// The source index, line and column of each segment are relative to the
-	// previous segment, across the whole mapping.
-	var sourceIndex, sourceLine, sourceColumn int
+	// The source index, line and column of each mapped segment are relative to
+	// the previous mapped segment, across the whole mapping. The legacy line
+	// lookup carries forward the last PC's line for PCs without a location.
+	var sourceIndex, sourceLine, sourceColumn, lastPCLine int
 	for pc, line := range strings.Split(sm.Mappings, ";") {
 		for i, segment := range strings.Split(line, ",") {
 			vals := decodeSourceMapLine(segment)
@@ -90,23 +91,10 @@ func DecodeSourceMap(ism map[string]interface{}) (SourceMap, error) {
 				Line:        sourceLine,
 				Column:      sourceColumn,
 			}
+			lastPCLine = sourceLine
 		}
-	}
-
-	lastLine := 0
-	for idx, chunk := range strings.Split(sm.Mappings, ";") {
-		vals := decodeSourceMapLine(chunk)
-		// If the vals length >= 3 the lineDelta
-		if len(vals) >= 3 {
-			lastLine = lastLine + vals[2] // Add the line delta
-		}
-
-		if _, ok := sm.LineToPc[lastLine]; !ok {
-			sm.LineToPc[lastLine] = []int{}
-		}
-
-		sm.LineToPc[lastLine] = append(sm.LineToPc[lastLine], idx)
-		sm.PcToLine[idx] = lastLine
+		sm.PcToLine[pc] = lastPCLine
+		sm.LineToPc[lastPCLine] = append(sm.LineToPc[lastPCLine], pc)
 	}
 
 	return sm, nil

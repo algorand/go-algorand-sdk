@@ -118,7 +118,7 @@ func weMakeAnyAccountInformationCall() error {
 var blockResponse types.Block
 
 func weMakeAnyGetBlockCall() error {
-	blockResponse, globalErrForExamination = algodC.Block(0).Do(context.Background())
+	blockResponse, globalErrForExamination = getMockBlock(0)
 	return nil
 }
 

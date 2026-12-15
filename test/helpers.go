@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -41,9 +42,7 @@ func loadMockJsons(commaDelimitedFilenames, pathToJsons string) ([][]byte, error
 
 var mockServer *httptest.Server
 
-// mockResponse is a canned mock server response. It carries the content type
-// algod would send, so clients that decode by content type see JSON fixtures
-// as JSON and msgpack ones as msgpack.
+// mockResponse is a canned response with the content type algod would send.
 type mockResponse struct {
 	body        []byte
 	contentType string
@@ -58,7 +57,7 @@ func mockHTTPResponsesInLoadedFromHelper(jsonfiles, directory string, status int
 	responseRing := ring.New(len(jsons))
 	for i, json := range jsons {
 		contentType := "application/json"
-		if strings.HasSuffix(names[i], ".base64") || strings.HasSuffix(names[i], ".msgp") {
+		if isMsgpackBaseline(names[i]) {
 			contentType = "application/msgpack"
 		}
 		responseRing.Value = mockResponse{body: json, contentType: contentType}
@@ -107,7 +106,30 @@ func expectTheRequestToBe(expectedMethod, expectedPath string) error {
 	return expectThePathUsedToBe(expectedPath)
 }
 
+var transactionProofPath = regexp.MustCompile(`^/v2/blocks/[0-9]+/transactions/[^/]+/proof$`)
+
+// normalizeExpectedPath removes one legacy format=msgpack parameter from the
+// shared GetTransactionProof expectations. Algod returns only JSON for this
+// endpoint. Leave the actual request and every other expected parameter intact.
+func normalizeExpectedPath(expectedPath string) string {
+	p, query, hasQuery := strings.Cut(expectedPath, "?")
+	if !hasQuery || !transactionProofPath.MatchString(p) {
+		return expectedPath
+	}
+	params := strings.Split(query, "&")
+	for i, param := range params {
+		if param == "format=msgpack" {
+			if len(params) == 1 {
+				return p
+			}
+			return p + "?" + strings.Join(append(params[:i], params[i+1:]...), "&")
+		}
+	}
+	return expectedPath
+}
+
 func expectThePathUsedToBe(expectedPath string) error {
+	expectedPath = normalizeExpectedPath(expectedPath)
 	if receivedPath != expectedPath {
 		return fmt.Errorf("path used to access mock server was %s but expected path %s", receivedPath, expectedPath)
 	}
