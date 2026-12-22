@@ -104,3 +104,11 @@ func TestToPQSeed(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, expectedSeed, seed)
 }
+
+func TestToKeyWhitespaceSeparators(t *testing.T) {
+	zeroVector := make([]byte, 32)
+	mn := "abandon\tabandon\nabandon\r\nabandon  abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon invest\n"
+	recovered, err := ToKey(mn)
+	require.NoError(t, err)
+	require.Equal(t, zeroVector, recovered)
+}

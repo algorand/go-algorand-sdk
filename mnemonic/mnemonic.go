@@ -51,16 +51,8 @@ func FromKey(key []byte) (string, error) {
 // incorrect checksum, if the number of words is unexpected, or if one
 // of the passed words is not found in the words list.
 func ToKey(mnemonic string) ([]byte, error) {
-	// Split input on whitespace
-	wordsRaw := strings.Split(mnemonic, sepStr)
-
-	// Strip out extra whitespace
-	var words []string
-	for _, word := range wordsRaw {
-		if word != "" {
-			words = append(words, word)
-		}
-	}
+	// Split input on any whitespace (spaces, tabs, newlines)
+	words := strings.Fields(mnemonic)
 
 	// Ensure the mnemonic is the correct length
 	if len(words) != mnemonicLenWords {
