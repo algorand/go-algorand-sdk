@@ -237,6 +237,9 @@ type ConsensusParams struct {
 	// EnforceAuthAddrSenderDiff requires that AuthAddr must be empty or different from Sender
 	EnforceAuthAddrSenderDiff bool
 
+	// DisallowFeeSinkSender prohibits FeeSink as Sender for all transaction types.
+	DisallowFeeSinkSender bool
+
 	// application support
 	Application bool
 
@@ -606,6 +609,42 @@ type ConsensusParams struct {
 	// ed scheme's hashed-address profile.
 	EnablePQSchemeEd25519 bool
 
+	// EnableSigSchemeMLDSA44 enables ML-DSA-44 transaction authorization for
+	// the m4 scheme.
+	EnableSigSchemeMLDSA44 bool
+
+	// EnableSigSchemeMLDSA65 enables ML-DSA-65 transaction authorization for
+	// the m6 scheme.
+	EnableSigSchemeMLDSA65 bool
+
+	// EnableSigSchemeMLDSA87 enables ML-DSA-87 transaction authorization for
+	// the m8 scheme.
+	EnableSigSchemeMLDSA87 bool
+
+	// EnableSigSchemeSecp256k1 enables ECDSA secp256k1 transaction
+	// authorization for the k1 scheme.
+	EnableSigSchemeSecp256k1 bool
+
+	// EnableSigSchemeSecp256r1 enables ECDSA secp256r1 transaction
+	// authorization for the r1 scheme.
+	EnableSigSchemeSecp256r1 bool
+
+	// EnableSigSchemeLogicSig enables transaction authorization by a LogicSig
+	// carried in a SaltedKeySig under the ls scheme, whose address commits to the
+	// program and a salt. Unlike the LogicSig in SignedTxn.Lsig, such an account
+	// can choose an address that is not an Edwards25519 point.
+	EnableSigSchemeLogicSig bool
+
+	// SigCostVersion selects the signature verification budget table.
+	// Zero keeps Falcon-1024's fixed surcharge of two minimum fees.
+	// Later versions charge for signature bytes and verification separately.
+	SigCostVersion uint64
+
+	// PerSigOpBudgetSurcharge is the fraction of a basic min fee charged per
+	// unit of verification budget above one plain Ed25519 signature.
+	// A zero rate leaves the signature byte charge intact.
+	PerSigOpBudgetSurcharge types.Micros
+
 	// RequireLogicSigArgAccess requires that a LogicSig carry no argument it did
 	// not read: nothing above the highest index it read, and nothing unread
 	// below that index unless it is empty. Args are covered by no signature, and
@@ -621,6 +660,13 @@ type ConsensusParams struct {
 	// for global state and extra pages of apps it neither created nor opted
 	// into.
 	CloseRequiresBaseMinBalance bool
+
+	// DiscardFailedInnerClearStateDelta empties the EvalDelta of an inner
+	// ClearState call whose ClearStateProgram fails or rejects, as it always
+	// has been for a top-level call. Without it, the inner transaction's
+	// ApplyData keeps the state changes and logs the program noted before
+	// failing, though none of them took effect.
+	DiscardFailedInnerClearStateDelta bool
 }
 
 // ProposerPayoutRules puts several related consensus parameters in one place. The same
@@ -671,6 +717,12 @@ type ProposerPayoutRules struct {
 	// the account address. An online account will be challenged about once
 	// every interval*2^bits rounds.
 	ChallengeBits int
+
+	// SuspendIneligible makes every online account subject to suspension for
+	// absenteeism or a failed challenge, and lets a challenged account
+	// heartbeat without a fee, whether or not it is IncentiveEligible. Without
+	// it, only IncentiveEligible accounts are.
+	SuspendIneligible bool
 }
 
 // BonusPlan describes how the "extra" proposer payouts are to be made.  It
@@ -1504,7 +1556,8 @@ func initConsensusProtocols() {
 	// vFnetX are like vAlphaX but for AF's FNet. These are the genesis and
 	// historical protocols for the FNet network; a mainline node needs them to
 	// open the FNet genesis ledger (proto fnet1) and to replay the pre-V40 chain.
-	// The on-chain upgrade path was fnet1->fnet2->fnet3->fnet4->V40.
+	// The on-chain upgrade path was fnet1->fnet2->fnet3->fnet4->V40->V41->fnet5,
+	// continuing to fnet6.
 	vFnet1 := v39
 	vFnet1.ApprovedUpgrades = map[protocol.ConsensusVersion]uint64{}
 	vFnet1.LogicSigVersion = 11 // When moving this to a release, put a new higher LogicSigVersion here
@@ -1559,6 +1612,38 @@ func initConsensusProtocols() {
 	vFnet5.EnableSelectF128 = true
 
 	Consensus[protocol.ConsensusVFnet5] = vFnet5
+
+	// vFnet6 is the vFuture preview on FNet
+	vFnet6 := v43
+	vFnet6.ApprovedUpgrades = map[protocol.ConsensusVersion]uint64{}
+
+	vFnet6.LogicSigVersion = 14
+	vFnet6.EnablePQSchemeFalcon512 = true
+	vFnet6.EnablePQSchemeEd25519 = true
+	vFnet6.RequireLogicSigArgAccess = true
+	vFnet6.AllowGroupedHeartbeats = true
+	vFnet6.DisallowFeeSinkSender = true
+	vFnet6.Payouts.SuspendIneligible = true
+
+	vFnet6.EnableSigSchemeLogicSig = true
+	vFnet6.DiscardFailedInnerClearStateDelta = true
+
+	vFnet6.EnableSigSchemeMLDSA44 = true
+	vFnet6.EnableSigSchemeMLDSA65 = true
+	vFnet6.EnableSigSchemeMLDSA87 = true
+
+	vFnet6.EnableSigSchemeSecp256k1 = true
+	vFnet6.EnableSigSchemeSecp256r1 = true
+
+	vFnet6.SigCostVersion = 1
+	vFnet6.PerSigOpBudgetSurcharge = 50
+
+	Consensus[protocol.ConsensusVFnet6] = vFnet6
+
+	// fnet5 can be upgraded to fnet6. As with the other FNet protocols the delay
+	// is MinUpgradeWaitRounds, which ApplyShorterUpgradeRoundsForDevNetworks
+	// applies on the fnet network.
+	vFnet5.ApprovedUpgrades[protocol.ConsensusVFnet6] = 10000
 }
 
 // Global defines global Algorand protocol parameters which should not be overridden.
