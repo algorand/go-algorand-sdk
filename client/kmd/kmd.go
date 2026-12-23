@@ -56,8 +56,11 @@ func (kcl Client) DoV1Request(req APIV1Request, resp APIV1Response) error {
 		return err
 	}
 
-	// Add the auth token
-	hreq.Header.Add(kmdTokenHeader, kcl.apiToken)
+	// Add the auth token. An empty token sends no header at all, rather than
+	// an empty one, matching the algod and indexer clients.
+	if kcl.apiToken != "" {
+		hreq.Header.Add(kmdTokenHeader, kcl.apiToken)
+	}
 
 	// Send the request
 	hresp, err := kcl.httpClient.Do(hreq)

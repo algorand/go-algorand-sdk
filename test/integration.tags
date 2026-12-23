@@ -13,3 +13,8 @@
 @send
 @send.keyregtxn
 @simulate
+@simulate.exec_trace_with_stack_scratch
+@simulate.exec_trace_with_state_change_and_hash
+@simulate.extra_opcode_budget
+@simulate.lift_log_limits
+@simulate.size_fees

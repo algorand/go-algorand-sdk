@@ -3,6 +3,8 @@
 package test
 
 import (
+	"fmt"
+
 	"github.com/algorand/go-algorand-sdk/v2/crypto"
 	"github.com/algorand/go-algorand-sdk/v2/mnemonic"
 	"github.com/algorand/go-algorand-sdk/v2/types"
@@ -35,4 +37,15 @@ func mnForFalcon(mn string) error {
 	}
 	falconSigner = falconAccount.AsSigner()
 	return err
+}
+
+// dataFactoryPQSigner builds a Falcon-1024 signer from a raw key pair.
+func dataFactoryPQSigner(pk, sk []byte) (crypto.PQSigner, error) {
+	var acct crypto.Falcon1024Account
+	if len(pk) != len(acct.PublicKey) || len(sk) != len(acct.PrivateKey) {
+		return nil, fmt.Errorf("invalid Falcon-1024 key pair sizes: pk %d, sk %d", len(pk), len(sk))
+	}
+	copy(acct.PublicKey[:], pk)
+	copy(acct.PrivateKey[:], sk)
+	return acct.AsSigner(), nil
 }

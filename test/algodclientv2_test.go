@@ -10,7 +10,6 @@ import (
 	"github.com/cucumber/godog"
 
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/algod"
-	"github.com/algorand/go-algorand-sdk/v2/client/v2/common"
 	"github.com/algorand/go-algorand-sdk/v2/client/v2/common/models"
 	"github.com/algorand/go-algorand-sdk/v2/types"
 )
@@ -53,6 +52,9 @@ func AlgodClientV2Context(s *godog.ScenarioContext) {
 	s.Step(`^we make an Account Application Information call against account "([^"]*)" applicationID (\d+)$`, weMakeAnAccountApplicationInformationCallAgainstAccountApplicationID)
 	s.Step(`^we make a GetApplicationBoxByName call for applicationID (\d+) with encoded box name "([^"]*)"$`, weMakeAGetApplicationBoxByNameCall)
 	s.Step(`^we make a GetApplicationBoxes call for applicationID (\d+) with max (\d+)$`, weMakeAGetApplicationBoxesCall)
+	s.Step(`^we make a GetApplicationBoxes call for applicationID (\d+) with limit (\d+), prefix "([^"]*)", next "([^"]*)", include "([^"]*)", and round (\d+)$`, weMakeAGetApplicationBoxesCallWithPagination)
+	s.Step(`^the parsed application boxes page should have round (\d+) and next token "([^"]*)"$`, theParsedApplicationBoxesPageShouldHaveRoundAndNextToken)
+	s.Step(`^the only box should have base64 name "([^"]*)" and base64 value "([^"]*)"$`, theOnlyBoxShouldHaveBase64NameAndBase64Value)
 	s.Step(`^we make a GetLightBlockHeaderProof call for round (\d+)$`, weMakeAGetLightBlockHeaderProofCallForRound)
 	s.Step(`^we make a GetStateProof call for round (\d+)$`, weMakeAGetStateProofCallForRound)
 	s.Step(`^we make a GetTransactionProof call for round (\d+) txid "([^"]*)" and hashtype "([^"]*)"$`, weMakeAGetTransactionProofCallForRoundTxidAndHashtype)
@@ -68,11 +70,15 @@ func AlgodClientV2Context(s *godog.ScenarioContext) {
 	s.Step(`^we make a TransactionGroupLedgerStateDeltaForRoundResponse call for round (\d+)$`, weMakeATransactionGroupLedgerStateDeltaForRoundResponseCallForRound)
 	s.Step(`^we make a GetBlockTxids call against block number (\d+)$`, weMakeAGetBlockTxidsCallAgainstBlockNumber)
 	s.Step(`^the parsed Get Block response should have heartbeat address "([^"]*)"$`, theParsedGetBlockResponseShouldHaveHeartbeatAddress)
+	s.Step(`^the parsed Get Block response should have load (\d+) and congestion tax (\d+) in millionths$`, theParsedGetBlockResponseShouldHaveLoadAndCongestionTax)
+	s.Step(`^the parsed Get Block response should have SHA-512 previous block hash "([^"]*)" and SHA-512 transaction commitment "([^"]*)"$`, theParsedGetBlockResponseShouldHaveSHA512Hashes)
+	s.Step(`^we make a GetBlockLogs call against block number (\d+)$`, weMakeAGetBlockLogsCallAgainstBlockNumber)
 	s.Step(`^we make an Account Assets Information call against account "([^"]*)" with limit (\d+) and next "([^"]*)"$`, weMakeAnAccountAssetsInformationCall)
 	s.Step(`^we make an Account Applications Information call against account "([^"]*)" with limit (\d+) next "([^"]*)" and include "([^"]*)"$`, weMakeAnAccountApplicationsInformationCall)
 
 	s.Before(func(ctx context.Context, sc *godog.Scenario) (context.Context, error) {
 		globalErrForExamination = nil
+		boxesResponse = models.BoxesResponse{}
 		return ctx, nil
 	})
 }
@@ -109,46 +115,10 @@ func weMakeAnyAccountInformationCall() error {
 	return weMakeAnyCallTo("algod", "AccountInformation")
 }
 
-type mockBlock struct {
-	c     *algod.Client
-	round uint64
-	p     algod.BlockParams
-}
-
-// This is a mock implementation of the do method in the Block struct in the algod package.
-// in order to support both JSON and MSGPACK formats depending on the mock file.
-func (s *mockBlock) do(ctx context.Context, headers ...*common.Header) (result types.Block, err error) {
-	var response models.BlockResponse
-
-	val := responseRing.Value.([]byte)
-	if len(val) > 0 && val[0] == '{' {
-		s.p.Format = "json"
-		err = (*common.Client)(s.c).Get(ctx, &response, fmt.Sprintf("/v2/blocks/%d", s.round), s.p, headers)
-	} else {
-		s.p.Format = "msgpack"
-		err = (*common.Client)(s.c).GetRawMsgpack(ctx, &response, fmt.Sprintf("/v2/blocks/%d", s.round), s.p, headers)
-	}
-
-	if err != nil {
-		return
-	}
-
-	result = response.Block
-	return
-}
-
 var blockResponse types.Block
 
 func weMakeAnyGetBlockCall() error {
-	// This endpoint requires some sort of base64 decoding for the verification step and it isn't working properly.
-	//return weMakeAnyCallTo("algod", "GetBlock")
-	algodClient, err := algod.MakeClient(mockServer.URL, "")
-	if err != nil {
-		return err
-	}
-	req := &mockBlock{c: algodClient, round: 0}
-	blockResponse, globalErrForExamination = req.do(context.Background())
-
+	blockResponse, globalErrForExamination = getMockBlock(0)
 	return nil
 }
 
@@ -178,6 +148,26 @@ func theParsedGetBlockResponseShouldHaveHeartbeatAddress(hbAddress string) error
 	addr := blockResponse.Payset[0].Txn.HeartbeatTxnFields.HbAddress.String()
 	if addr != hbAddress {
 		return fmt.Errorf("response heartbeat address %s mismatched expected address %s", addr, hbAddress)
+	}
+	return nil
+}
+
+func theParsedGetBlockResponseShouldHaveLoadAndCongestionTax(load, congestionTax int) error {
+	if blockResponse.Load != types.Micros(load) {
+		return fmt.Errorf("response load %d mismatched expected load %d", blockResponse.Load, load)
+	}
+	if blockResponse.CongestionTax != types.Micros(congestionTax) {
+		return fmt.Errorf("response congestion tax %d mismatched expected congestion tax %d", blockResponse.CongestionTax, congestionTax)
+	}
+	return nil
+}
+
+func theParsedGetBlockResponseShouldHaveSHA512Hashes(prevHash, txnCommitment string) error {
+	if actual := base64.StdEncoding.EncodeToString(blockResponse.Branch512[:]); actual != prevHash {
+		return fmt.Errorf("response SHA-512 previous block hash %s mismatched expected %s", actual, prevHash)
+	}
+	if actual := base64.StdEncoding.EncodeToString(blockResponse.Sha512Commitment[:]); actual != txnCommitment {
+		return fmt.Errorf("response SHA-512 transaction commitment %s mismatched expected %s", actual, txnCommitment)
 	}
 	return nil
 }
@@ -322,6 +312,48 @@ func weMakeAGetApplicationBoxesCall(appId int, max int) error {
 	return nil
 }
 
+var boxesResponse models.BoxesResponse
+
+func weMakeAGetApplicationBoxesCallWithPagination(appId int, limit int, prefix, next, include string, round int) error {
+	algodClient, err := algod.MakeClient(mockServer.URL, "")
+	if err != nil {
+		return err
+	}
+	req := algodClient.GetApplicationBoxes(uint64(appId)).Limit(uint64(limit)).Prefix(prefix).Next(next).Round(uint64(round))
+	if include != "" {
+		req.Include(strings.Split(include, ","))
+	}
+	boxesResponse, globalErrForExamination = req.Do(context.Background())
+	return nil
+}
+
+func theParsedApplicationBoxesPageShouldHaveRoundAndNextToken(round int, nextToken string) error {
+	if globalErrForExamination != nil {
+		return globalErrForExamination
+	}
+	if boxesResponse.Round != uint64(round) {
+		return fmt.Errorf("response round %d mismatched expected round %d", boxesResponse.Round, round)
+	}
+	if boxesResponse.NextToken != nextToken {
+		return fmt.Errorf("response next token %q mismatched expected next token %q", boxesResponse.NextToken, nextToken)
+	}
+	return nil
+}
+
+func theOnlyBoxShouldHaveBase64NameAndBase64Value(name, value string) error {
+	if len(boxesResponse.Boxes) != 1 {
+		return fmt.Errorf("expected 1 box, got %d", len(boxesResponse.Boxes))
+	}
+	box := boxesResponse.Boxes[0]
+	if actual := base64.StdEncoding.EncodeToString(box.Name); actual != name {
+		return fmt.Errorf("box name %s mismatched expected name %s", actual, name)
+	}
+	if actual := base64.StdEncoding.EncodeToString(box.Value); actual != value {
+		return fmt.Errorf("box value %s mismatched expected value %s", actual, value)
+	}
+	return nil
+}
+
 func weMakeAGetLightBlockHeaderProofCallForRound(round int) error {
 	algodClient, err := algod.MakeClient(mockServer.URL, "")
 	if err != nil {
@@ -435,6 +467,15 @@ func weMakeATransactionGroupLedgerStateDeltaForRoundResponseCallForRound(round i
 		return err
 	}
 	algodClient.GetTransactionGroupLedgerStateDeltasForRound(uint64(round)).Do(context.Background())
+	return nil
+}
+
+func weMakeAGetBlockLogsCallAgainstBlockNumber(round int) error {
+	algodClient, err := algod.MakeClient(mockServer.URL, "")
+	if err != nil {
+		return err
+	}
+	algodClient.GetBlockLogs(uint64(round)).Do(context.Background())
 	return nil
 }
 

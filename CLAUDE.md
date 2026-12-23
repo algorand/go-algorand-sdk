@@ -57,7 +57,7 @@ make harness-down
 go test -run TestName ./path/to/package
 
 # Run cucumber tests with specific tags
-cd test && go test -timeout 0s --godog.tags="@unit.algod" --test.v .
+cd test && go test -tags falcon -timeout 0s --godog.tags="@unit.algod" --test.v .
 
 # Run smoke tests for examples
 make smoke-test-examples
@@ -109,7 +109,7 @@ This SDK uses Cucumber/Gherkin feature files for cross-SDK test standardization.
 - `test/features/`: Cucumber feature files (auto-populated by test-harness.sh)
 - `test/*.go`: Step definitions that implement the Cucumber tests
 
-When adding support for new test scenarios, add the corresponding tag to the appropriate `.tags` file.
+When adding support for new test scenarios, add the corresponding tag to the appropriate `.tags` file. The test binary refuses to run when the feature files are missing, so run `make harness` first.
 
 ### Client Architecture
 

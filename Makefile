@@ -16,8 +16,9 @@ fmt:
 generate:
 	cd $(SRCPATH) && go generate ./logic
 
+# Compile and link test binaries without running TestMain, which needs features.
 build: generate
-	cd $(SRCPATH) && go test -run xxx_phony_test $(TEST_SOURCES)
+	cd $(SRCPATH) && go test -exec=true $(TEST_SOURCES)
 
 test:
 	go test -tags falcon $(TEST_SOURCES_NO_CUCUMBER)
@@ -54,4 +55,4 @@ docker-test: harness docker-gosdk-build docker-gosdk-run
 
 ci-test: harness smoke-test-examples
 
-.PHONY: test fmt ci-test
+.PHONY: test fmt ci-test unit integration harness harness-down

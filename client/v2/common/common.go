@@ -177,8 +177,11 @@ func (client *Client) submitFormRaw(ctx context.Context, path string, params int
 		return nil, err
 	}
 
-	// Supply the client token.
-	req.Header.Set(client.apiHeader, client.apiToken)
+	// Supply the client token. An empty token sends no header at all, rather
+	// than an empty one, for nodes and proxies that need no authentication.
+	if client.apiToken != "" {
+		req.Header.Set(client.apiHeader, client.apiToken)
+	}
 	// Add the client headers.
 	for _, header := range client.headers {
 		req.Header.Add(header.Key, header.Value)
@@ -278,6 +281,7 @@ func (client *Client) GetRawMsgpack(ctx context.Context, response interface{}, p
 		return extractError(resp.StatusCode, bodyBytes)
 	}
 
+	// Do not fall back to JSON: it cannot preserve arbitrary bytes in TEAL state strings.
 	dec := msgpack.NewLenientDecoder(resp.Body)
 	return dec.Decode(&response)
 }
